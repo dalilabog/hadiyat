@@ -1,0 +1,122 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import json
+import os
+from datetime import datetime
+
+class TrainingPlanner:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Training Planner Pro")
+        self.file_path = "trainings.json"
+        
+        # Регистрация валидатора для ввода только цифр
+        self.vcmd = (self.root.register(self._validate_number), '%P')
+        
+        self.data = self.load_data()
+        self._setup_ui()
+        self.update_table()
+
+    def _setup_ui(self):
+        # Поля ввода
+        frame = tk.Frame(self.root, padx=10, pady=10)
+        frame.pack()
+
+        tk.Label(frame, text="Дата (ДД.ММ.ГГГГ):").grid(row=0, column=0, sticky="e")
+        self.date_entry = tk.Entry(frame)
+        self.date_entry.insert(0, datetime.now().strftime("%d.%m.%Y"))
+        self.date_entry.grid(row=0, column=1)
+
+        tk.Label(frame, text="Тип тренировки:").grid(row=1, column=0, sticky="e")
+        self.type_entry = tk.Entry(frame)
+        self.type_entry.grid(row=1, column=1)
+
+        tk.Label(frame, text="Длительность (мин):").grid(row=2, column=0, sticky="e")
+        # Используем валидацию на лету
+        self.duration_entry = tk.Entry(frame, validate='key', validatecommand=self.vcmd)
+        self.duration_entry.grid(row=2, column=1)
+
+        tk.Button(frame, text="Добавить тренировку", command=self.add_training, bg="#e1e1e1").grid(row=3, columnspan=2, pady=10)
+
+        # Фильтры
+        filter_frame = tk.LabelFrame(self.root, text="Фильтрация по типу", padx=10, pady=5)
+        filter_frame.pack(fill="x", padx=10)
+
+        self.filter_type = tk.Entry(filter_frame)
+        self.filter_type.pack(side="left", padx=5, expand=True, fill="x")
+        
+        tk.Button(filter_frame, text="Поиск", command=self.update_table).pack(side="left")
+        tk.Button(filter_frame, text="Сброс", command=self.reset_filter).pack(side="left", padx=5)
+
+        # Таблица
+        self.tree = ttk.Treeview(self.root, columns=("Date", "Type", "Duration"), show='headings')
+        self.tree.heading("Date", text="Дата")
+        self.tree.heading("Type", text="Тип")
+        self.tree.heading("Duration", text="Длительность (мин)")
+        self.tree.pack(padx=10, pady=10, fill="both", expand=True)
+
+    def _validate_number(self, P):
+        """Проверка: в поле можно вводить только цифры."""
+        if P == "" or P.isdigit():
+            return True
+        return False
+
+    def load_data(self):
+        if not os.path.exists(self.file_path):
+            return []
+        try:
+            with open(self.file_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            messagebox.showerror("Ошибка загрузки", f"Не удалось прочитать данные: {e}")
+            return []
+
+    def save_data(self):
+        try:
+            with open(self.file_path, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, indent=4)
+        except OSError as e:
+            messagebox.showerror("Ошибка записи", f"Не удалось сохранить файл: {e}")
+
+    def add_training(self):
+        date_str = self.date_entry.get().strip()
+        train_type = self.type_entry.get().strip()
+        duration_str = self.duration_entry.get().strip()
+
+        # Строгая валидация
+        if not date_str or not train_type or not duration_str:
+            messagebox.showwarning("Внимание", "Все поля должны быть заполнены!")
+            return
+
+        try:
+            datetime.strptime(date_str, "%d.%m.%Y")
+            duration = int(duration_str)
+            if duration <= 0: raise ValueError
+        except ValueError:
+            messagebox.showerror("Ошибка", "Проверьте формат даты (ДД.ММ.ГГГГ) и длительность (>0)")
+            return
+
+        self.data.append({"date": date_str, "type": train_type, "duration": duration})
+        self.save_data()
+        self.update_table()
+        
+        self.type_entry.delete(0, tk.END)
+        self.duration_entry.delete(0, tk.END)
+
+    def update_table(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        
+        query = self.filter_type.get().lower()
+        for t in self.data:
+            if query in t['type'].lower():
+                self.tree.insert("", "end", values=(t['date'], t['type'], t['duration']))
+
+    def reset_filter(self):
+        self.filter_type.delete(0, tk.END)
+        self.update_table()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = TrainingPlanner(root)
+    root.mainloop()
